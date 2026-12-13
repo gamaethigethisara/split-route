@@ -21,14 +21,25 @@ jobs:
         with:
           go-version: stable
 
+      - name: Fetch WinDivert 2.2.2
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/basil00/WinDivert/releases/download/v2.2.2/WinDivert-2.2.2-A.zip -OutFile wd.zip
+          Expand-Archive wd.zip -DestinationPath wd
+          Copy-Item wd/WinDivert-2.2.2-A/x64/WinDivert.dll internal/engine/windivert/
+          Copy-Item wd/WinDivert-2.2.2-A/x64/WinDivert64.sys internal/engine/windivert/
+          Get-ChildItem internal/engine/windivert
+
       - name: Install Wails CLI
         run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.2
 
       - name: Resolve Go modules
         run: go mod tidy
 
-      - name: Vet
-        run: go vet ./internal/...
+      - name: Vet and test
+        run: |
+          go vet ./internal/...
+          go test ./internal/...
 
       - name: Build SplitRoute.exe
         run: wails build -clean -platform windows/amd64 -trimpath

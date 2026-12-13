@@ -14,6 +14,11 @@ const state = {
   search: "",
   showSystem: false,
   icons: new Map(),   // exe key -> data URL or ""
+  sites: [],
+  presets: [],
+  status: null,
+  settings: null,
+  prevBytes: new Map(), // conn id -> {rx, tx, t}
 };
 
 const api = () => window.go.main.App;
@@ -223,7 +228,7 @@ function kindOf(adapterId) {
 function visibleApps() {
   const q = state.search.toLowerCase();
   return (state.apps || []).filter(p => {
-    if (p.system && !state.showSystem && !p.adapter) return false;
+    if ((p.system || p.helper) && !state.showSystem && !p.adapter) return false;
     if (state.filter === "assigned" && !p.adapter) return false;
     if (state.filter === "running" && !p.running) return false;
     if (q && !p.name.toLowerCase().includes(q) && !p.exe.toLowerCase().includes(q)) return false;
@@ -358,6 +363,9 @@ function show(page) {
   if (page === "apps") {
     if (state.apps === null) loadApps(); else renderApps();
   }
+  if (page === "websites") loadSites();
+  if (page === "activity") refreshActivity();
+  if (page === "settings") loadSettings();
 }
 
 document.querySelector("nav").addEventListener("click", e => {
@@ -374,8 +382,265 @@ async function start() {
   if (problem) alertBox(problem);
   await refreshAdapters();
   setInterval(refreshAdapters, 1000);
+  refreshStatus();
+  setInterval(refreshStatus, 2000);
+  setInterval(() => { if (state.page === "activity") refreshActivity(); }, 1000);
+  api().GetSites().then(l => { state.sites = l || []; updateSiteCount(); });
   // count of assigned apps in the sidebar from the start
   api().GetApps().then(list => { if (state.apps === null) { state.apps = list || []; updateCount(); } }).catch(() => {});
+}
+
+/* ---------- Websites ---------- */
+
+function siteAdapterOptions(selected) {
+  const list = state.adapters;
+  if (!selected) {
+    const pick = list.find(a => a.status === "connected" && !a.isDefault) || list[0];
+    selected = pick ? pick.id : "";
+  }
+  let found = false;
+  const opts = list.map(a => {
+    if (a.id === selected) found = true;
+    return `<option value="${esc(a.id)}" ${a.id === selected ? "selected" : ""}>${ROLE[a.kind]} · ${esc(networkLabel(a))}</option>`;
+  });
+  if (!found && selected) opts.push(`<option value="${esc(selected)}" selected>Adapter not plugged in</option>`);
+  return opts.join("");
+}
+
+function updateSiteCount() {
+  const el = $("siteCount");
+  el.hidden = state.sites.length === 0;
+  el.textContent = state.sites.length;
+}
+
+async function loadSites() {
+  try {
+    [state.sites, state.presets] = await Promise.all([api().GetSites(), api().GetPresets()]);
+  } catch (e) {
+    alertBox("Could not load website rules: " + e);
+  }
+  state.sites = state.sites || [];
+  if (!$("siteAdapter").options.length) $("siteAdapter").innerHTML = siteAdapterOptions("");
+  renderSites();
+}
+
+function renderSites() {
+  const have = new Set(state.sites.map(s => s.name.toLowerCase()));
+  $("presetChips").innerHTML = (state.presets || []).map(p =>
+    `<button class="chip" data-preset="${esc(p.name)}" ${have.has(p.name.toLowerCase()) ? "disabled" : ""}>${esc(p.name)}</button>`).join("");
+  $("siteList").innerHTML = state.sites.length ? state.sites.map((r, i) => {
+    const kind = kindOf(r.adapter);
+    return `<div class="app-row site-row assigned" style="--row-accent: var(--${kind})">
+      <div class="site-ic">\uE774</div>
+      <div class="app-main">
+        <div class="app-name">${esc(r.name)}</div>
+        <div class="app-path" title="${esc(r.domains.join(", "))}">${esc(r.domains.join(", "))}</div>
+      </div>
+      <select class="route ${kind}" data-site="${i}">${siteAdapterOptions(r.adapter)}</select>
+      <button class="btn danger icon-only" data-del="${i}" title="Remove">\uE74D</button>
+    </div>`;
+  }).join("") : `<div class="list-empty">No websites yet. Type an address above or use Quick add.</div>`;
+  $("quicHint").hidden = state.sites.length === 0;
+  updateSiteCount();
+}
+
+async function addSite(input) {
+  try {
+    const r = await api().AddSite(input, $("siteAdapter").value);
+    state.sites.push(r);
+    $("siteInput").value = "";
+    $("message").hidden = true;
+  } catch (e) {
+    alertBox(String(e));
+  }
+  renderSites();
+}
+
+$("addSite").addEventListener("submit", e => {
+  e.preventDefault();
+  const v = $("siteInput").value.trim();
+  if (v) addSite(v);
+});
+$("presetChips").addEventListener("click", e => {
+  const c = e.target.closest("[data-preset]");
+  if (c && !c.disabled) addSite(c.dataset.preset);
+});
+$("siteList").addEventListener("change", async e => {
+  const sel = e.target.closest("[data-site]");
+  if (!sel) return;
+  const r = state.sites[+sel.dataset.site];
+  try {
+    await api().SetSiteAdapter(r.id, sel.value);
+    r.adapter = sel.value;
+  } catch (err) {
+    alertBox(String(err));
+  }
+  renderSites();
+});
+$("siteList").addEventListener("click", async e => {
+  const b = e.target.closest("[data-del]");
+  if (!b) return;
+  const r = state.sites[+b.dataset.del];
+  try {
+    await api().DeleteSite(r.id);
+    state.sites = state.sites.filter(x => x.id !== r.id);
+  } catch (err) {
+    alertBox(String(err));
+  }
+  renderSites();
+});
+
+/* ---------- Activity ---------- */
+
+function bytes(n) {
+  if (n >= 1e9) return (n / 1e9).toFixed(2) + " GB";
+  if (n >= 1e6) return (n / 1e6).toFixed(1) + " MB";
+  if (n >= 1e3) return (n / 1e3).toFixed(0) + " KB";
+  return n + " B";
+}
+
+function adapterTag(id) {
+  if (!id) return `<span class="net-tag"><i></i>Normal internet</span>`;
+  const a = state.adapters.find(x => x.id === id);
+  const kind = a ? a.kind : "other";
+  return `<span class="net-tag" style="--accent: var(--${kind})"><i></i>${a ? `${ROLE[a.kind]} · ${esc(networkLabel(a))}` : "Adapter not plugged in"}</span>`;
+}
+
+async function refreshActivity() {
+  let list;
+  try {
+    list = (await api().GetActivity()) || [];
+  } catch (e) {
+    return;
+  }
+  const now = performance.now();
+  const rates = new Map();
+  const seen = new Map();
+  for (const c of list) {
+    const p = state.prevBytes.get(c.id);
+    let rx = 0, tx = 0;
+    if (p) {
+      const dt = (now - p.t) / 1000;
+      if (dt > 0) { rx = Math.max(0, (c.rx - p.rx) / dt); tx = Math.max(0, (c.tx - p.tx) / dt); }
+    }
+    rates.set(c.id, { rx, tx });
+    seen.set(c.id, { rx: c.rx, tx: c.tx, t: now });
+  }
+  state.prevBytes = seen;
+
+  // one tile per network
+  const groups = new Map();
+  for (const c of list) {
+    if (c.blocked) continue;
+    const g = groups.get(c.adapter) || { n: 0, rx: 0, tx: 0 };
+    const r = rates.get(c.id);
+    g.n++; g.rx += r.rx; g.tx += r.tx;
+    groups.set(c.adapter, g);
+  }
+  const tileIds = [...new Set([...state.adapters.filter(a => a.status === "connected").map(a => a.id), ...groups.keys()])];
+  if (groups.has("") && !tileIds.includes("")) tileIds.push("");
+  $("actTiles").innerHTML = tileIds.map(id => {
+    const g = groups.get(id) || { n: 0, rx: 0, tx: 0 };
+    const a = state.adapters.find(x => x.id === id);
+    const kind = a ? a.kind : "other";
+    const [d, du] = speed(g.rx), [u, uu] = speed(g.tx);
+    return `<div class="tile" style="--accent: var(--${id ? kind : "off"})">
+      <div class="t-name">${id ? (a ? ROLE[a.kind] : "Adapter") : "Normal internet"}</div>
+      <div class="t-sub">${id ? esc(a ? networkLabel(a) : "not plugged in") : "programs with no rule"}</div>
+      <div class="t-val">${g.n} connection${g.n === 1 ? "" : "s"} · ▼ ${d} ${du} · ▲ ${u} ${uu}</div>
+    </div>`;
+  }).join("");
+
+  const st = state.status;
+  if (!list.length) {
+    $("actList").innerHTML = `<div class="list-empty">${st && st.running
+      ? "Nothing to show right now. Connections appear here while an assigned program or website is in use."
+      : "Routing is not running. Assign a program or a website, and make sure Routing is on in Settings."}</div>`;
+    return;
+  }
+  $("actList").innerHTML = `<div class="app-row act-row head"><div>Program</div><div>Website</div><div>Network</div><div class="num">Down / Up</div></div>` +
+    list.map(c => {
+      const r = rates.get(c.id) || { rx: 0, tx: 0 };
+      const [d, du] = speed(r.rx);
+      return `<div class="app-row act-row ${c.blocked ? "blocked" : ""}">
+        <div class="cell"><div>${esc(c.app || "Unknown")}</div><div class="sub">${esc(c.via)}</div></div>
+        <div class="cell" title="${esc(c.host)}:${c.port}">${esc(c.host)}<div class="sub">port ${c.port}</div></div>
+        <div class="cell">${c.blocked ? "Blocked" : adapterTag(c.adapter)}</div>
+        <div class="cell num">${c.blocked ? "—" : `${d} ${du}`}<div class="sub">${bytes(c.rx)} / ${bytes(c.tx)}</div></div>
+      </div>`;
+    }).join("");
+}
+
+/* ---------- Settings and status ---------- */
+
+async function loadSettings() {
+  try {
+    state.settings = await api().GetSettings();
+  } catch (e) {
+    alertBox("Could not load settings: " + e);
+    return;
+  }
+  const s = state.settings;
+  $("setRouting").checked = !s.routingOff;
+  $("setPreferred").innerHTML = `<option value="">Let Windows decide</option>` + state.adapters.map(a =>
+    `<option value="${esc(a.id)}" ${a.id === s.preferred ? "selected" : ""}>${ROLE[a.kind]} · ${esc(networkLabel(a))}</option>`).join("") +
+    (s.preferred && !state.adapters.some(a => a.id === s.preferred) ? `<option value="${esc(s.preferred)}" selected>Adapter not plugged in</option>` : "");
+  $("setGone").value = s.blockIfGone ? "block" : "normal";
+  $("setAutostart").checked = s.autostart;
+  $("setMinimized").checked = s.startMinimized;
+  renderStatus();
+}
+
+async function saveSettings() {
+  const s = state.settings;
+  s.routingOff = !$("setRouting").checked;
+  s.preferred = $("setPreferred").value;
+  s.blockIfGone = $("setGone").value === "block";
+  s.autostart = $("setAutostart").checked;
+  s.startMinimized = $("setMinimized").checked;
+  try {
+    await api().SaveSettings(s);
+    $("message").hidden = true;
+  } catch (e) {
+    alertBox(String(e));
+    loadSettings();
+  }
+  refreshStatus();
+}
+
+["setRouting", "setPreferred", "setGone", "setAutostart", "setMinimized"].forEach(id =>
+  $(id).addEventListener("change", saveSettings));
+
+async function refreshStatus() {
+  try {
+    state.status = await api().GetStatus();
+    if (!state.settings) state.settings = await api().GetSettings();
+  } catch (e) {
+    return;
+  }
+  renderStatus();
+}
+
+function renderStatus() {
+  const st = state.status || {};
+  const off = state.settings && state.settings.routingOff;
+  const el = $("routeState");
+  el.className = "route-state " + (st.running ? "on" : st.error ? "err" : "");
+  $("routeStateText").textContent = st.running ? "Routing on" : st.error ? "Routing not working" : off ? "Routing off" : "No rules yet";
+  const b = $("banner");
+  if (st.error) {
+    b.hidden = false;
+    b.className = "banner";
+    b.textContent = "Routing is not working: " + st.error + ".";
+  } else if (off) {
+    b.hidden = false;
+    b.className = "banner info";
+    b.textContent = "Routing is turned off in Settings. Programs and websites use the normal internet.";
+  } else {
+    b.hidden = true;
+  }
+  const ss = $("setStatus");
+  if (ss) ss.textContent = st.running ? "Working now." : st.error ? "Not working: " + st.error + "." : off ? "Off." : "Waiting for a program or website to be assigned.";
 }
 
 document.addEventListener("DOMContentLoaded", start);

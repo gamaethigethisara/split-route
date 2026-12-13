@@ -4,18 +4,18 @@ A Windows app that sends each program, or each website, through the network adap
 
 Developer: Thisara Sandeepa.
 
-## Status
+## Status (0.2.0 preview)
 
 | Part | State |
 |------|-------|
-| Network screen: adapters (built-in / USB), Wi-Fi name, signal, IP, gateway, DNS, live speed, default internet | Done, not yet tried on a real PC |
-| Apps screen: installed + running programs with icons, assign each to an adapter (saved in %APPDATA%\\SplitRoute\\config.json) | Done, routing not yet applied |
-| Name a network (e.g. "S50 router") | Done |
-| Websites screen: assign a domain (with presets such as YouTube) to an adapter | Planned |
-| Routing engine: WinDivert redirect into a local proxy bound to the chosen adapter | Planned |
-| Activity, Settings (start with Windows, tray) | Planned |
+| Network: adapters (built-in / USB), Wi-Fi name, signal, IP, gateway, DNS, live speed, default internet, name a network | Works on the developer's PC |
+| Apps: installed + running programs with icons; assign each to an adapter | Works; routing new |
+| Websites: domains or presets (YouTube, Facebook, Instagram, WhatsApp, TikTok, Netflix) to an adapter | New, untested |
+| Routing engine: WinDivert reflects new outbound TCP of routed programs (and ports 80/443 when website rules exist) into a local proxy; the proxy reads SNI / Host and connects from the chosen adapter's IPv4 address | New, untested |
+| Activity: live routed connections per network | New, untested |
+| Settings: routing on/off, normal-internet adapter (interface metrics), block when the adapter is gone, start with Windows (scheduled task), start minimized | New, untested |
 
-Rule priority when routing is added: **website rule → app rule → default connection**.
+Rule priority: **website rule → app rule → normal internet**. Local-network addresses are never rerouted. QUIC (UDP 443) is blocked for routed traffic, and for everything while website rules exist, so browsers use TCP. Split Route runs as administrator (WinDivert needs it). Routing works while the app is open.
 
 ## Build
 
@@ -29,3 +29,5 @@ wails build -platform windows/amd64
 ```
 
 The UI is plain HTML/CSS/JS in `frontend/dist` (no npm step). Go code that talks to Windows is in `internal/`.
+
+WinDivert 2.2.2 (basil00, LGPL-3.0) is downloaded by the workflow and embedded; Split Route writes it to `%LOCALAPPDATA%\SplitRoute\windivert` and loads it at run time.

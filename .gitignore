@@ -1,3 +1,5 @@
 build/bin/
 frontend/wailsjs/
 *.exe
+internal/engine/windivert/WinDivert.dll
+internal/engine/windivert/WinDivert64.sys

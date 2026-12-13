@@ -17,10 +17,28 @@ type AppRule struct {
 	Adapter string `json:"adapter"` // adapter GUID
 }
 
+// SiteRule sends a website (one or more domains) through one adapter.
+type SiteRule struct {
+	ID      string   `json:"id"`
+	Name    string   `json:"name"`
+	Domains []string `json:"domains"`
+	Adapter string   `json:"adapter"`
+}
+
+// Settings are the Settings screen's choices.
+type Settings struct {
+	RoutingOff     bool   `json:"routingOff"`     // master switch (default on)
+	Preferred      string `json:"preferred"`      // adapter for normal internet, "" = Windows decides
+	BlockIfGone    bool   `json:"blockIfGone"`    // chosen adapter missing: block instead of normal connection
+	StartMinimized bool   `json:"startMinimized"` // when started with Windows
+}
+
 // Config is everything the app remembers.
 type Config struct {
-	Apps     map[string]AppRule `json:"apps"`     // by lower-case exe path
+	Apps     map[string]AppRule `json:"apps"`     // by app key
+	Sites    []SiteRule         `json:"sites"`    // website rules, in order
 	Networks map[string]string  `json:"networks"` // network key -> user's name for it
+	Settings Settings           `json:"settings"`
 }
 
 // Store loads and saves the config file.
@@ -65,6 +83,11 @@ func (s *Store) Snapshot() Config {
 	for k, v := range s.cfg.Networks {
 		c.Networks[k] = v
 	}
+	for _, r := range s.cfg.Sites {
+		r.Domains = append([]string(nil), r.Domains...)
+		c.Sites = append(c.Sites, r)
+	}
+	c.Settings = s.cfg.Settings
 	return c
 }
 
@@ -106,4 +129,40 @@ func (s *Store) save() error {
 		return err
 	}
 	return os.Rename(tmp, s.path)
+}
+
+// SetSite adds a website rule or replaces the one with the same ID.
+func (s *Store) SetSite(r SiteRule) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for i := range s.cfg.Sites {
+		if s.cfg.Sites[i].ID == r.ID {
+			s.cfg.Sites[i] = r
+			return s.save()
+		}
+	}
+	s.cfg.Sites = append(s.cfg.Sites, r)
+	return s.save()
+}
+
+// DeleteSite removes a website rule.
+func (s *Store) DeleteSite(id string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := s.cfg.Sites[:0]
+	for _, r := range s.cfg.Sites {
+		if r.ID != id {
+			out = append(out, r)
+		}
+	}
+	s.cfg.Sites = out
+	return s.save()
+}
+
+// SetSettings saves the Settings screen.
+func (s *Store) SetSettings(v Settings) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.cfg.Settings = v
+	return s.save()
 }

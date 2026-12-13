@@ -31,21 +31,25 @@
       <button class="nav" data-page="apps">
         <span class="nav-ic">&#xE71D;</span>Apps<span class="count" id="assignedCount" hidden></span>
       </button>
-      <button class="nav" data-page="websites" disabled>
-        <span class="nav-ic">&#xE774;</span>Websites<span class="soon">Soon</span>
+      <button class="nav" data-page="websites">
+        <span class="nav-ic">&#xE774;</span>Websites<span class="count" id="siteCount" hidden></span>
       </button>
-      <button class="nav" data-page="activity" disabled>
-        <span class="nav-ic">&#xE9D9;</span>Activity<span class="soon">Soon</span>
+      <button class="nav" data-page="activity">
+        <span class="nav-ic">&#xE9D9;</span>Activity
       </button>
-      <button class="nav" data-page="settings" disabled>
-        <span class="nav-ic">&#xE713;</span>Settings<span class="soon">Soon</span>
+      <button class="nav" data-page="settings">
+        <span class="nav-ic">&#xE713;</span>Settings
       </button>
     </nav>
 
-    <div class="sidebar-foot">Version 0.1.0 · Preview</div>
+    <div class="sidebar-foot">
+      <div class="route-state" id="routeState"><span class="rs-dot"></span><span id="routeStateText">Starting…</span></div>
+      Version 0.2.0 · Preview
+    </div>
   </aside>
 
   <main>
+    <div id="banner" class="banner" hidden></div>
     <section class="page" id="page-network">
       <header class="page-head">
         <div>
@@ -69,10 +73,7 @@
         <button class="btn" id="reloadApps"><span class="btn-ic">&#xE72C;</span>Refresh list</button>
       </header>
 
-      <div class="notice">
-        <span class="notice-ic">&#xE946;</span>
-        <div>Your choices are saved now. Routing them through the chosen adapter starts working in the next update.</div>
-      </div>
+
 
       <div class="toolbar">
         <div class="search">
@@ -84,11 +85,83 @@
           <button class="chip" data-filter="assigned">Assigned</button>
           <button class="chip" data-filter="running">Running</button>
         </div>
-        <label class="toggle"><input type="checkbox" id="showSystem" /><span></span>Windows programs</label>
+        <label class="toggle"><input type="checkbox" id="showSystem" /><span></span>Show all programs</label>
       </div>
 
       <div id="appList" class="app-list"></div>
     </section>
+
+    <section class="page" id="page-websites" hidden>
+      <header class="page-head">
+        <div>
+          <h1>Websites</h1>
+          <p class="lead">Send a website through the network you choose, whichever browser or app opens it.</p>
+        </div>
+      </header>
+
+      <form class="add-site" id="addSite">
+        <div class="search grow">
+          <span class="search-ic">&#xE774;</span>
+          <input id="siteInput" placeholder="Website address, e.g. youtube.com" autocomplete="off" spellcheck="false" />
+        </div>
+        <select class="route" id="siteAdapter"></select>
+        <button class="btn primary" type="submit"><span class="btn-ic">&#xE710;</span>Add website</button>
+      </form>
+      <div class="presets"><span>Quick add:</span><div id="presetChips" class="chips"></div></div>
+
+      <div id="siteList" class="app-list"></div>
+      <p class="hint" id="quicHint" hidden>While website rules are on, browsers' QUIC connections are turned off so Split Route can see which site each connection is for. Pages still load normally.</p>
+    </section>
+
+    <section class="page" id="page-activity" hidden>
+      <header class="page-head">
+        <div>
+          <h1>Activity</h1>
+          <p class="lead">Live connections Split Route is handling, and the network each one goes through.</p>
+        </div>
+      </header>
+      <div id="actTiles" class="tiles"></div>
+      <div id="actList" class="app-list"></div>
+    </section>
+
+    <section class="page" id="page-settings" hidden>
+      <header class="page-head">
+        <div>
+          <h1>Settings</h1>
+          <p class="lead">How Split Route behaves.</p>
+        </div>
+      </header>
+
+      <div class="settings">
+        <div class="set-row">
+          <div><b>Routing</b><p>Send assigned programs and websites through their chosen network.</p><p class="set-status" id="setStatus"></p></div>
+          <label class="toggle big"><input type="checkbox" id="setRouting" /><span></span></label>
+        </div>
+        <div class="set-row">
+          <div><b>Normal internet</b><p>The network used by everything that has no rule.</p></div>
+          <select class="route wide" id="setPreferred"></select>
+        </div>
+        <div class="set-row">
+          <div><b>If an assigned network is not connected</b><p>What happens to a program or website whose network is unplugged or out of range.</p></div>
+          <select class="route wide" id="setGone">
+            <option value="normal">Use the normal internet</option>
+            <option value="block">Block it</option>
+          </select>
+        </div>
+        <div class="set-row">
+          <div><b>Start with Windows</b><p>Start Split Route when you sign in, without asking for permission each time.</p></div>
+          <label class="toggle big"><input type="checkbox" id="setAutostart" /><span></span></label>
+        </div>
+        <div class="set-row">
+          <div><b>Start minimized</b><p>When it starts with Windows, keep the window minimized.</p></div>
+          <label class="toggle big"><input type="checkbox" id="setMinimized" /><span></span></label>
+        </div>
+        <div class="set-row about">
+          <div><b>About</b><p>Split Route 0.2.0 by Thisara Sandeepa. Keep Split Route open (minimized is fine) while you want routing to work. Uses WinDivert by basil00 (LGPL-3.0).</p></div>
+        </div>
+      </div>
+    </section>
+
     <div id="message" class="message" hidden></div>
   </main>
 

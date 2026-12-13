@@ -4,8 +4,11 @@ package netinfo
 
 import (
 	"net"
+	"os/exec"
 	"sort"
+	"strconv"
 	"strings"
+	"syscall"
 	"time"
 	"unsafe"
 
@@ -329,4 +332,71 @@ func wifiConnections() map[string]wifiConn {
 		procWlanFreeMemory.Call(uintptr(unsafe.Pointer(attr)))
 	}
 	return res
+}
+
+// Addr is an adapter's ID and IPv4 address, for the routing engine.
+type Addr struct {
+	ID        string
+	Index     uint32
+	IP        net.IP
+	IsDefault bool
+}
+
+// Addrs lists connected hardware adapters with an IPv4 address. It is cheap
+// and does not touch the speed counters.
+func Addrs() []Addr {
+	head, err := adapterAddresses()
+	if err != nil {
+		return nil
+	}
+	defIdx := defaultIfIndex()
+	var out []Addr
+	for aa := head; aa != nil; aa = aa.Next {
+		if aa.IfType == ifTypeLoopback || aa.OperStatus != ifOperUp {
+			continue
+		}
+		guid := windows.BytePtrToString(aa.AdapterName)
+		if adapterKind(guid) == "" {
+			continue
+		}
+		for u := aa.FirstUnicastAddress; u != nil; u = u.Next {
+			if ip4 := u.Address.IP().To4(); ip4 != nil && !(ip4[0] == 169 && ip4[1] == 254) {
+				out = append(out, Addr{ID: guid, Index: aa.IfIndex, IP: ip4, IsDefault: aa.IfIndex == defIdx})
+				break
+			}
+		}
+	}
+	return out
+}
+
+// SetPreferred makes the chosen adapter carry the PC's normal internet
+// (interface metric 10, others 500). An empty id gives every adapter back
+// its automatic metric.
+func SetPreferred(id string) error {
+	head, err := adapterAddresses()
+	if err != nil {
+		return err
+	}
+	var script strings.Builder
+	for aa := head; aa != nil; aa = aa.Next {
+		guid := windows.BytePtrToString(aa.AdapterName)
+		if aa.IfType == ifTypeLoopback || adapterKind(guid) == "" {
+			continue
+		}
+		idx := strconv.FormatUint(uint64(aa.IfIndex), 10)
+		switch {
+		case id == "":
+			script.WriteString("Set-NetIPInterface -InterfaceIndex " + idx + " -AddressFamily IPv4 -AutomaticMetric Enabled -ErrorAction SilentlyContinue;")
+		case strings.EqualFold(guid, id):
+			script.WriteString("Set-NetIPInterface -InterfaceIndex " + idx + " -AddressFamily IPv4 -InterfaceMetric 10 -ErrorAction SilentlyContinue;")
+		default:
+			script.WriteString("Set-NetIPInterface -InterfaceIndex " + idx + " -AddressFamily IPv4 -InterfaceMetric 500 -ErrorAction SilentlyContinue;")
+		}
+	}
+	if script.Len() == 0 {
+		return nil
+	}
+	cmd := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command", script.String())
+	cmd.SysProcAttr = &syscall.SysProcAttr{HideWindow: true, CreationFlags: 0x08000000}
+	return cmd.Run()
 }
