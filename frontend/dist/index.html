@@ -28,8 +28,8 @@
       <button class="nav active" data-page="network">
         <span class="nav-ic">&#xE701;</span>Network
       </button>
-      <button class="nav" data-page="apps" disabled>
-        <span class="nav-ic">&#xE71D;</span>Apps<span class="soon">Soon</span>
+      <button class="nav" data-page="apps">
+        <span class="nav-ic">&#xE71D;</span>Apps<span class="count" id="assignedCount" hidden></span>
       </button>
       <button class="nav" data-page="websites" disabled>
         <span class="nav-ic">&#xE774;</span>Websites<span class="soon">Soon</span>
@@ -46,18 +46,49 @@
   </aside>
 
   <main>
-    <header class="page-head">
-      <div>
-        <h1>Network adapters</h1>
-        <p class="lead">Your PC's network cards and the networks they are connected to.</p>
-      </div>
-      <div class="legend">
-        <span class="dot dot-builtin"></span>Built-in card
-        <span class="dot dot-usb"></span>USB adapter
-      </div>
-    </header>
+    <section class="page" id="page-network">
+      <header class="page-head">
+        <div>
+          <h1>Network adapters</h1>
+          <p class="lead">Your PC's network cards and the networks they are connected to.</p>
+        </div>
+        <div class="legend">
+          <span class="dot dot-builtin"></span>Built-in card
+          <span class="dot dot-usb"></span>USB adapter
+        </div>
+      </header>
+      <div id="cards" class="cards"></div>
+    </section>
 
-    <section id="cards" class="cards"></section>
+    <section class="page" id="page-apps" hidden>
+      <header class="page-head">
+        <div>
+          <h1>Apps</h1>
+          <p class="lead">Choose which network each program uses. Programs left on Default use your normal connection.</p>
+        </div>
+        <button class="btn" id="reloadApps"><span class="btn-ic">&#xE72C;</span>Refresh list</button>
+      </header>
+
+      <div class="notice">
+        <span class="notice-ic">&#xE946;</span>
+        <div>Your choices are saved now. Routing them through the chosen adapter starts working in the next update.</div>
+      </div>
+
+      <div class="toolbar">
+        <div class="search">
+          <span class="search-ic">&#xE721;</span>
+          <input id="appSearch" type="search" placeholder="Search programs" autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="chips" id="appFilter">
+          <button class="chip active" data-filter="all">All</button>
+          <button class="chip" data-filter="assigned">Assigned</button>
+          <button class="chip" data-filter="running">Running</button>
+        </div>
+        <label class="toggle"><input type="checkbox" id="showSystem" /><span></span>Windows programs</label>
+      </div>
+
+      <div id="appList" class="app-list"></div>
+    </section>
     <div id="message" class="message" hidden></div>
   </main>
 

@@ -25,9 +25,11 @@ type Adapter struct {
 	MAC         string   `json:"mac"`
 	Metric      uint32   `json:"metric"`
 	LinkMbps    uint64   `json:"linkMbps"`
-	IsDefault   bool     `json:"isDefault"` // carries the PC's normal internet traffic
-	RxBps       uint64   `json:"rxBps"`     // download, bytes per second
-	TxBps       uint64   `json:"txBps"`     // upload, bytes per second
+	IsDefault   bool     `json:"isDefault"`  // carries the PC's normal internet traffic
+	NetworkKey  string   `json:"networkKey"` // identifies the connected network (gateway + SSID)
+	Nickname    string   `json:"nickname"`   // the user's name for that network
+	RxBps       uint64   `json:"rxBps"`      // download, bytes per second
+	TxBps       uint64   `json:"txBps"`      // upload, bytes per second
 }
 
 type counters struct {

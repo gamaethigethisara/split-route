@@ -192,6 +192,9 @@ func (s *Sampler) Snapshot() ([]Adapter, error) {
 			a.Signal = w.signal
 		}
 		a.IsDefault = a.Status == "connected" && aa.IfIndex == defIdx
+		if a.Status == "connected" && a.Gateway != "" {
+			a.NetworkKey = "gw=" + a.Gateway + ";ssid=" + a.SSID
+		}
 
 		row := mibIfRow2{Luid: aa.Luid}
 		if r, _, _ := procGetIfEntry2.Call(uintptr(unsafe.Pointer(&row))); r == 0 {

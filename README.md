@@ -9,7 +9,8 @@ Developer: Thisara Sandeepa.
 | Part | State |
 |------|-------|
 | Network screen: adapters (built-in / USB), Wi-Fi name, signal, IP, gateway, DNS, live speed, default internet | Done, not yet tried on a real PC |
-| Apps screen: assign a program to an adapter | Planned |
+| Apps screen: installed + running programs with icons, assign each to an adapter (saved in %APPDATA%\\SplitRoute\\config.json) | Done, routing not yet applied |
+| Name a network (e.g. "S50 router") | Done |
 | Websites screen: assign a domain (with presets such as YouTube) to an adapter | Planned |
 | Routing engine: WinDivert redirect into a local proxy bound to the chosen adapter | Planned |
 | Activity, Settings (start with Windows, tray) | Planned |
