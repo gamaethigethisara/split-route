@@ -253,7 +253,9 @@ func adapterKind(guid string) string {
 		return "usb"
 	case strings.HasPrefix(id, `PCI\`), strings.HasPrefix(id, `ACPI\`), strings.HasPrefix(id, `SD\`):
 		return "builtin"
-	case strings.HasPrefix(id, `ROOT\`), strings.HasPrefix(id, `SWD\`), strings.HasPrefix(id, `{`):
+	case strings.HasPrefix(id, `ROOT\`), strings.HasPrefix(id, `SWD\`), strings.HasPrefix(id, `{`),
+		strings.HasPrefix(id, `BTH`): // Bluetooth PAN: not useful for routing
+
 		return ""
 	default:
 		return "other"
