@@ -1,0 +1,50 @@
+name: Build
+
+on:
+  push:
+    branches: [main]
+    paths-ignore:
+      - "docs/**"
+      - "**.md"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-go@v5
+        with:
+          go-version: stable
+
+      - name: Install Wails CLI
+        run: go install github.com/wailsapp/wails/v2/cmd/wails@v2.17.2
+
+      - name: Resolve Go modules
+        run: go mod tidy
+
+      - name: Vet
+        run: go vet ./internal/...
+
+      - name: Build SplitRoute.exe
+        run: wails build -clean -platform windows/amd64 -trimpath
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SplitRoute-build-${{ github.run_number }}
+          path: build/bin/SplitRoute.exe
+
+      - name: Publish release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: build-${{ github.run_number }}
+          name: Split Route build ${{ github.run_number }}
+          body: Preview build ${{ github.run_number }} (${{ github.sha }}). Unsigned; Windows SmartScreen may ask you to confirm (More info → Run anyway).
+          prerelease: true
+          files: build/bin/SplitRoute.exe
