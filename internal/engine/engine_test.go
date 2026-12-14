@@ -3,6 +3,7 @@ package engine
 import (
 	"bufio"
 	"crypto/tls"
+	"io"
 	"net"
 	"testing"
 	"time"
@@ -88,5 +89,36 @@ func TestCleanDomain(t *testing.T) {
 func TestPrivate(t *testing.T) {
 	if !private(net.ParseIP("192.168.8.1")) || private(net.ParseIP("142.250.1.1")) {
 		t.Fatal("private()")
+	}
+}
+
+func TestBucketRate(t *testing.T) {
+	b := newBucket(kbpsToBytes(2000)) // 2 Mbps = 250000 B/s
+	var n uint64
+	w := &limitedWriter{w: io.Discard, n: &n, b: b}
+	data := make([]byte, 125000) // half a second's worth
+	start := time.Now()
+	w.Write(data)
+	w.Write(data)
+	el := time.Since(start)
+	// first burst is free, so ~0.75 s for 1 s of data
+	if el < 600*time.Millisecond || el > 1300*time.Millisecond {
+		t.Fatalf("took %v", el)
+	}
+	if n != 250000 {
+		t.Fatalf("counted %d", n)
+	}
+	var l limits
+	l.sync(map[string][2]int{"app:x": {2000, 0}})
+	d, u := l.get("app:x")
+	if d == nil || u == nil || d.rate != 250000 || u.rate != 0 {
+		t.Fatal("limits.sync")
+	}
+	l.sync(nil)
+	if d.rate != 0 {
+		t.Fatal("removed limit still active")
+	}
+	if limitText(2000, 500) != "↓ 2 Mbps  ↑ 500 kbps" || limitText(1500, 0) != "↓ 1.5 Mbps" {
+		t.Fatal(limitText(2000, 500), limitText(1500, 0))
 	}
 }

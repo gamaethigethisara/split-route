@@ -25,14 +25,21 @@ import (
 type AppRule struct {
 	Key     string // apps.Key of the exe
 	Name    string
-	Adapter string // adapter GUID
+	Adapter string // adapter GUID, "" = normal internet
+	Down    int    // download limit, kbps (0 = none)
+	Up      int    // upload limit, kbps (0 = none)
 }
+
+func (r AppRule) limited() bool { return r.Down > 0 || r.Up > 0 }
 
 // SiteRule sends a set of domains (and their subdomains) via an adapter.
 type SiteRule struct {
+	ID      string
 	Name    string
 	Domains []string
-	Adapter string
+	Adapter string // "" = normal internet (or the program's own rule)
+	Down    int    // kbps, 0 = none
+	Up      int
 }
 
 // Config is what the engine needs from the user's settings.
@@ -60,6 +67,7 @@ type Conn struct {
 	Port    uint16    `json:"port"`
 	Adapter string    `json:"adapter"` // adapter GUID, "" = normal connection
 	Via     string    `json:"via"`     // why: "App rule", "Website: YouTube", "Normal connection"
+	Limit   string    `json:"limit"`   // e.g. "↓ 2 Mbps  ↑ 1 Mbps"
 	Rx      uint64    `json:"rx"`
 	Tx      uint64    `json:"tx"`
 	Started time.Time `json:"started"`
@@ -184,4 +192,20 @@ var Presets = []Preset{
 	{"WhatsApp", []string{"whatsapp.com", "whatsapp.net"}},
 	{"TikTok", []string{"tiktok.com", "tiktokcdn.com", "tiktokv.com", "byteoversea.com", "ibytedtos.com", "tiktokcdn-us.com"}},
 	{"Netflix", []string{"netflix.com", "nflxvideo.net", "nflximg.net", "nflxext.com", "nflxso.net"}},
+}
+
+// limitWants lists the speed limits of all rules, by rule id.
+func limitWants(cfg Config) map[string][2]int {
+	w := map[string][2]int{}
+	for _, r := range cfg.Apps {
+		if r.limited() {
+			w["app:"+r.Key] = [2]int{r.Down, r.Up}
+		}
+	}
+	for _, r := range cfg.Sites {
+		if r.Down > 0 || r.Up > 0 {
+			w["site:"+r.ID] = [2]int{r.Down, r.Up}
+		}
+	}
+	return w
 }

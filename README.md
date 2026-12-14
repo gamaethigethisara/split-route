@@ -4,7 +4,7 @@ A Windows app that sends each program, or each website, through the network adap
 
 Developer: Thisara Sandeepa.
 
-## Status (0.2.0 preview)
+## Status (0.3.0 preview)
 
 | Part | State |
 |------|-------|
@@ -12,6 +12,7 @@ Developer: Thisara Sandeepa.
 | Apps: installed + running programs with icons; assign each to an adapter | Works; routing new |
 | Websites: domains or presets (YouTube, Facebook, Instagram, WhatsApp, TikTok, Netflix) to an adapter | New, untested |
 | Routing engine: WinDivert reflects new outbound TCP of routed programs (and ports 80/443 when website rules exist) into a local proxy; the proxy reads SNI / Host and connects from the chosen adapter's IPv4 address | New, untested |
+| Speed limits: download / upload limit (Mbps) per program or website, shared by all its connections | New, untested |
 | Activity: live routed connections per network | New, untested |
 | Settings: routing on/off, normal-internet adapter (interface metrics), block when the adapter is gone, start with Windows (scheduled task), start minimized | New, untested |
 

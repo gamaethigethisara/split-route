@@ -337,3 +337,25 @@ h1 { margin: 0; font-size: 24px; font-weight: 650; }
 .toggle.big span { width: 42px; height: 23px; }
 .toggle.big span::after { width: 17px; height: 17px; }
 .toggle.big input:checked + span::after { left: 22px; }
+
+/* Speed limits */
+.app-row { grid-template-columns: 36px 1fr auto auto 230px; }
+.site-row { grid-template-columns: 36px 1fr auto 230px auto; }
+.limit-btn {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap;
+  background: none; border: 1px dashed var(--line); color: var(--muted);
+  font: inherit; font-size: 12.5px; padding: 6px 10px; border-radius: 9px; cursor: pointer;
+}
+.limit-btn:hover { border-color: #3a4361; color: var(--text); }
+.limit-btn.on { border: 1px solid rgba(255, 180, 79, .5); background: rgba(255, 180, 79, .1); color: #ffd28f; }
+.limit-edit {
+  grid-column: 1 / -1; display: flex; align-items: center; gap: 12px; flex-wrap: wrap;
+  background: var(--panel-2); border-radius: 10px; padding: 10px 14px; margin-top: 4px; color: var(--muted); font-size: 13px;
+}
+.le-title { color: var(--text); font-weight: 600; margin-right: 4px; }
+.limit-edit input {
+  width: 90px; background: var(--panel); border: 1px solid var(--line); color: var(--text);
+  font: inherit; padding: 6px 8px; border-radius: 8px; outline: none; margin: 0 4px;
+}
+.limit-edit input:focus { border-color: var(--up); }
+.btn.small { padding: 6px 12px; font-size: 12.5px; }

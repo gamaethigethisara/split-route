@@ -58,6 +58,7 @@ type Engine struct {
 
 	adapterSnap atomic.Value // []Adapter
 	conns       sync.Map     // id -> *Conn
+	limits      limits
 	nextID      atomic.Uint64
 	self        uint32
 }
@@ -81,6 +82,7 @@ func (e *Engine) Apply(cfg Config) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	e.cfg = cfg
+	e.limits.sync(limitWants(cfg))
 	e.procs.Range(func(k, _ any) bool { e.procs.Delete(k); return true }) // rules changed
 	need := cfg.On && (len(cfg.Apps) > 0 || len(cfg.Sites) > 0)
 	e.status.QUICOff = need && len(cfg.Sites) > 0
@@ -287,12 +289,17 @@ func (e *Engine) decide(pid uint32, dst net.IP, port uint16, cfg *Config) (verdi
 		return redirect, p
 	}
 	if p.has {
-		a, ok := e.adapter(p.rule.Adapter)
-		switch {
-		case ok && !a.IsDefault:
-			return redirect, p
-		case !ok && cfg.BlockIfGone:
-			return drop, p
+		if p.rule.Adapter != "" {
+			a, ok := e.adapter(p.rule.Adapter)
+			switch {
+			case ok && !a.IsDefault:
+				return redirect, p
+			case !ok && cfg.BlockIfGone:
+				return drop, p
+			}
+		}
+		if p.rule.limited() {
+			return redirect, p // the proxy applies the limit
 		}
 	}
 	return pass, p
@@ -430,8 +437,13 @@ func (e *Engine) handleV6(pkt []byte, cfg *Config) verdict {
 		return pass
 	}
 	if p := e.proc(pid); p.has {
-		if a, ok := e.adapter(p.rule.Adapter); ok && !a.IsDefault || !ok && cfg.BlockIfGone {
-			return drop
+		if p.rule.limited() {
+			return drop // use IPv4 so the limit applies
+		}
+		if p.rule.Adapter != "" {
+			if a, ok := e.adapter(p.rule.Adapter); ok && !a.IsDefault || !ok && cfg.BlockIfGone {
+				return drop
+			}
 		}
 	}
 	return pass

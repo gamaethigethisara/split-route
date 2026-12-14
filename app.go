@@ -61,11 +61,11 @@ func (a *App) applyRules() {
 	c := a.store.Snapshot()
 	cfg := engine.Config{On: !c.Settings.RoutingOff, BlockIfGone: c.Settings.BlockIfGone}
 	for k, r := range c.Apps {
-		cfg.Apps = append(cfg.Apps, engine.AppRule{Key: k, Name: r.Name, Adapter: r.Adapter})
+		cfg.Apps = append(cfg.Apps, engine.AppRule{Key: k, Name: r.Name, Adapter: r.Adapter, Down: r.DownKbps, Up: r.UpKbps})
 	}
 	for _, s := range c.Sites {
-		if s.Adapter != "" {
-			cfg.Sites = append(cfg.Sites, engine.SiteRule{Name: s.Name, Domains: s.Domains, Adapter: s.Adapter})
+		if s.Adapter != "" || s.DownKbps > 0 || s.UpKbps > 0 {
+			cfg.Sites = append(cfg.Sites, engine.SiteRule{ID: s.ID, Name: s.Name, Domains: s.Domains, Adapter: s.Adapter, Down: s.DownKbps, Up: s.UpKbps})
 		}
 	}
 	a.engine.Apply(cfg)
@@ -122,8 +122,10 @@ func (a *App) RenameNetwork(networkKey, name string) error {
 // AppEntry is one row of the Apps screen.
 type AppEntry struct {
 	apps.App
-	Adapter string `json:"adapter"` // adapter GUID, "" = Default
-	Missing bool   `json:"missing"` // a saved rule whose program is not found now
+	Adapter  string `json:"adapter"`  // adapter GUID, "" = Default
+	DownKbps int    `json:"downKbps"` // speed limits, 0 = none
+	UpKbps   int    `json:"upKbps"`
+	Missing  bool   `json:"missing"` // a saved rule whose program is not found now
 }
 
 // GetApps lists the programs with the adapter each one is assigned to.
@@ -141,14 +143,14 @@ func (a *App) GetApps() ([]AppEntry, error) {
 	for _, p := range list {
 		e := AppEntry{App: p}
 		if r, ok := rules[p.Key]; ok {
-			e.Adapter = r.Adapter
+			e.Adapter, e.DownKbps, e.UpKbps = r.Adapter, r.DownKbps, r.UpKbps
 		}
 		seen[p.Key] = true
 		out = append(out, e)
 	}
 	for k, r := range rules {
 		if !seen[k] {
-			out = append(out, AppEntry{App: apps.App{Key: k, Name: r.Name, Exe: r.Exe, Installed: true}, Adapter: r.Adapter, Missing: true})
+			out = append(out, AppEntry{App: apps.App{Key: k, Name: r.Name, Exe: r.Exe, Installed: true}, Adapter: r.Adapter, DownKbps: r.DownKbps, UpKbps: r.UpKbps, Missing: true})
 		}
 	}
 	sort.SliceStable(out, func(i, j int) bool {
@@ -166,15 +168,47 @@ func (a *App) GetAppIcon(exe string) string {
 	return url
 }
 
-// SetAppAdapter assigns a program to an adapter ("" = Default connection).
+// SetAppAdapter assigns a program to an adapter ("" = Default connection),
+// keeping its speed limit.
 func (a *App) SetAppAdapter(exe, name, adapterID string) error {
 	if err := a.needStore(); err != nil {
 		return err
 	}
-	if err := a.store.SetAppRule(apps.Key(exe), config.AppRule{Name: name, Exe: exe, Adapter: adapterID}); err != nil {
+	k := apps.Key(exe)
+	r := a.store.Snapshot().Apps[k]
+	r.Name, r.Exe, r.Adapter = name, exe, adapterID
+	if err := a.store.SetAppRule(k, r); err != nil {
 		return err
 	}
 	a.applyRules()
+	return nil
+}
+
+// SetAppLimit sets a program's download and upload limits in kbps (0 = none).
+func (a *App) SetAppLimit(exe, name string, downKbps, upKbps int) error {
+	if err := a.needStore(); err != nil {
+		return err
+	}
+	if err := checkLimit(downKbps, upKbps); err != nil {
+		return err
+	}
+	k := apps.Key(exe)
+	r := a.store.Snapshot().Apps[k]
+	r.Name, r.Exe, r.DownKbps, r.UpKbps = name, exe, downKbps, upKbps
+	if err := a.store.SetAppRule(k, r); err != nil {
+		return err
+	}
+	a.applyRules()
+	return nil
+}
+
+func checkLimit(down, up int) error {
+	if down < 0 || up < 0 || down > 1_000_000 || up > 1_000_000 {
+		return errors.New("enter a limit between 0.1 and 1000 Mbps")
+	}
+	if down > 0 && down < 64 || up > 0 && up < 64 {
+		return errors.New("the smallest limit is 0.1 Mbps")
+	}
 	return nil
 }
 
@@ -225,6 +259,27 @@ func (a *App) AddSite(input, adapterID string) (config.SiteRule, error) {
 	}
 	a.applyRules()
 	return r, nil
+}
+
+// SetSiteLimit sets a website's download and upload limits in kbps.
+func (a *App) SetSiteLimit(id string, downKbps, upKbps int) error {
+	if err := a.needStore(); err != nil {
+		return err
+	}
+	if err := checkLimit(downKbps, upKbps); err != nil {
+		return err
+	}
+	for _, s := range a.store.Snapshot().Sites {
+		if s.ID == id {
+			s.DownKbps, s.UpKbps = downKbps, upKbps
+			if err := a.store.SetSite(s); err != nil {
+				return err
+			}
+			a.applyRules()
+			return nil
+		}
+	}
+	return errors.New("that website rule no longer exists")
 }
 
 // SetSiteAdapter changes the adapter of a website rule.

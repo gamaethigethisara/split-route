@@ -12,17 +12,21 @@ import (
 
 // AppRule sends one program through one adapter.
 type AppRule struct {
-	Name    string `json:"name"`    // shown in the UI even when the program is gone
-	Exe     string `json:"exe"`     // full path
-	Adapter string `json:"adapter"` // adapter GUID
+	Name     string `json:"name"`     // shown in the UI even when the program is gone
+	Exe      string `json:"exe"`      // full path
+	Adapter  string `json:"adapter"`  // adapter GUID, "" = normal internet
+	DownKbps int    `json:"downKbps"` // download limit, 0 = none
+	UpKbps   int    `json:"upKbps"`   // upload limit, 0 = none
 }
 
 // SiteRule sends a website (one or more domains) through one adapter.
 type SiteRule struct {
-	ID      string   `json:"id"`
-	Name    string   `json:"name"`
-	Domains []string `json:"domains"`
-	Adapter string   `json:"adapter"`
+	ID       string   `json:"id"`
+	Name     string   `json:"name"`
+	Domains  []string `json:"domains"`
+	Adapter  string   `json:"adapter"` // "" = normal internet
+	DownKbps int      `json:"downKbps"`
+	UpKbps   int      `json:"upKbps"`
 }
 
 // Settings are the Settings screen's choices.
@@ -91,11 +95,11 @@ func (s *Store) Snapshot() Config {
 	return c
 }
 
-// SetAppRule saves a rule; an empty adapter removes it (Default).
+// SetAppRule saves a rule; one with no adapter and no limit is removed.
 func (s *Store) SetAppRule(key string, r AppRule) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if r.Adapter == "" {
+	if r.Adapter == "" && r.DownKbps <= 0 && r.UpKbps <= 0 {
 		delete(s.cfg.Apps, key)
 	} else {
 		s.cfg.Apps[key] = r

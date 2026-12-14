@@ -49,19 +49,36 @@ func (e *Engine) serve(c *net.TCPConn) {
 
 	br := bufio.NewReaderSize(c, 16384)
 	adapterID := ""
+	limitID, down, upK := "", 0, 0
 	if len(cfg.Sites) > 0 && (en.dstPort == 443 || en.dstPort == 80) {
 		c.SetReadDeadline(time.Now().Add(3 * time.Second))
 		if host := sniffHost(br, en.dstPort); host != "" {
 			conn.Host = host
 			if r, ok := matchSite(host, cfg.Sites); ok {
 				adapterID, conn.Via = r.Adapter, "Website: "+r.Name
+				if r.Down > 0 || r.Up > 0 {
+					limitID, down, upK = "site:"+r.ID, r.Down, r.Up
+				}
 			}
 		}
 		c.SetReadDeadline(time.Time{})
 	}
-	if adapterID == "" && en.hasRule {
-		adapterID, conn.Via = en.appRule.Adapter, "App rule"
+	if en.hasRule {
+		if adapterID == "" && en.appRule.Adapter != "" {
+			adapterID = en.appRule.Adapter
+			if conn.Via == "Normal connection" {
+				conn.Via = "App rule"
+			}
+		}
+		if limitID == "" && en.appRule.limited() {
+			limitID, down, upK = "app:"+en.appRule.Key, en.appRule.Down, en.appRule.Up
+			if conn.Via == "Normal connection" {
+				conn.Via = "App speed limit"
+			}
+		}
 	}
+	conn.Limit = limitText(down, upK)
+	downB, upB := e.limits.get(limitID)
 
 	d := net.Dialer{Timeout: 15 * time.Second, KeepAlive: 30 * time.Second}
 	if adapterID != "" {
@@ -89,44 +106,19 @@ func (e *Engine) serve(c *net.TCPConn) {
 
 	done := make(chan struct{}, 2)
 	go func() {
-		io.Copy(&counter{w: up, n: &conn.Tx}, br)
+		io.Copy(&limitedWriter{w: up, n: &conn.Tx, b: upB}, br)
 		if t, ok := up.(*net.TCPConn); ok {
 			t.CloseWrite()
 		}
 		done <- struct{}{}
 	}()
 	go func() {
-		io.Copy(&counter{w: c, n: &conn.Rx}, up)
+		io.Copy(&limitedWriter{w: c, n: &conn.Rx, b: downB}, up)
 		c.CloseWrite()
 		done <- struct{}{}
 	}()
 	<-done
 	<-done
-}
-
-type counter struct {
-	w io.Writer
-	n *uint64
-}
-
-func (c *counter) Write(p []byte) (int, error) {
-	n, err := c.w.Write(p)
-	atomic.AddUint64(c.n, uint64(n))
-	return n, err
-}
-
-func itoa(p uint16) string {
-	b := [5]byte{}
-	i := len(b)
-	for {
-		i--
-		b[i] = byte('0' + p%10)
-		p /= 10
-		if p == 0 {
-			break
-		}
-	}
-	return string(b[i:])
 }
 
 // blocked records a blocked connection for 15 s (once per app and host).

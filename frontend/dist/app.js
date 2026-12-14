@@ -19,6 +19,7 @@ const state = {
   status: null,
   settings: null,
   prevBytes: new Map(), // conn id -> {rx, tx, t}
+  limitEdit: "",        // "app:<row>" or "site:<index>" being edited
 };
 
 const api = () => window.go.main.App;
@@ -34,6 +35,36 @@ function speed(bps) {
   if (bits >= 1e6) return [(bits / 1e6).toFixed(bits >= 1e8 ? 0 : 1), "Mbps"];
   if (bits >= 1e3) return [(bits / 1e3).toFixed(0), "kbps"];
   return [bits.toFixed(0), "bps"];
+}
+
+function mbps(kbps) {
+  const v = kbps / 1000;
+  return (v >= 10 || Number.isInteger(v) ? v.toFixed(0) : v.toFixed(1)).replace(/\.0$/, "");
+}
+
+function limitLabel(down, up) {
+  if (!down && !up) return "";
+  const parts = [];
+  if (down) parts.push("↓ " + mbps(down));
+  if (up) parts.push("↑ " + mbps(up));
+  return parts.join("  ") + " Mbps";
+}
+
+function limitButton(kind, i, down, up) {
+  const l = limitLabel(down, up);
+  return `<button class="limit-btn ${l ? "on" : ""}" data-limit="${kind}:${i}" title="Speed limit">
+    <span class="btn-ic">\uEC4A</span>${l || "No limit"}</button>`;
+}
+
+function limitEditor(kind, i, down, up) {
+  return `<form class="limit-edit" data-limitform="${kind}:${i}">
+    <span class="le-title">Speed limit</span>
+    <label>Download <input name="down" type="number" min="0.1" max="1000" step="0.1" value="${down ? mbps(down) : ""}" placeholder="No limit" /> Mbps</label>
+    <label>Upload <input name="up" type="number" min="0.1" max="1000" step="0.1" value="${up ? mbps(up) : ""}" placeholder="No limit" /> Mbps</label>
+    <button type="submit" class="btn primary small">Save</button>
+    <button type="button" class="btn small" data-nolimit>No limit</button>
+    <button type="button" class="btn small" data-cancel>Cancel</button>
+  </form>`;
 }
 
 function networkLabel(a) {
@@ -228,12 +259,16 @@ function kindOf(adapterId) {
 function visibleApps() {
   const q = state.search.toLowerCase();
   return (state.apps || []).filter(p => {
-    if ((p.system || p.helper) && !state.showSystem && !p.adapter) return false;
-    if (state.filter === "assigned" && !p.adapter) return false;
+    if ((p.system || p.helper) && !state.showSystem && !hasRule(p)) return false;
+    if (state.filter === "assigned" && !hasRule(p)) return false;
     if (state.filter === "running" && !p.running) return false;
     if (q && !p.name.toLowerCase().includes(q) && !p.exe.toLowerCase().includes(q)) return false;
     return true;
   });
+}
+
+function hasRule(p) {
+  return !!(p.adapter || p.downKbps || p.upKbps);
 }
 
 function rowHTML(p, i) {
@@ -247,14 +282,16 @@ function rowHTML(p, i) {
     p.missing ? `<span class="tag miss">Not found</span>` : "",
   ].join("");
   return `
-    <div class="app-row ${p.adapter ? "assigned" : ""}" style="${kind ? `--row-accent: var(--${kind})` : ""}">
+    <div class="app-row ${hasRule(p) ? "assigned" : ""}" style="${kind ? `--row-accent: var(--${kind})` : ""}">
       ${ic}
       <div class="app-main">
         <div class="app-name">${esc(p.name)}</div>
         <div class="app-path" title="${esc(p.exe)}">${esc(p.exe)}</div>
       </div>
       <div class="tags">${tags}</div>
+      ${limitButton("app", i, p.downKbps, p.upKbps)}
       <select class="route ${kind}" data-row="${i}">${adapterOptions(p.adapter)}</select>
+      ${state.limitEdit === "app:" + i ? limitEditor("app", i, p.downKbps, p.upKbps) : ""}
     </div>`;
 }
 
@@ -298,7 +335,7 @@ function watchIcons() {
 }
 
 function updateCount() {
-  const n = (state.apps || []).filter(p => p.adapter).length;
+  const n = (state.apps || []).filter(hasRule).length;
   const el = $("assignedCount");
   el.hidden = n === 0;
   el.textContent = n;
@@ -392,8 +429,18 @@ async function start() {
 
 /* ---------- Websites ---------- */
 
-function siteAdapterOptions(selected) {
+function siteAdapterOptions(selected, inRow) {
   const list = state.adapters;
+  if (inRow) {
+    const opts = [`<option value="" ${selected ? "" : "selected"}>Normal internet</option>`];
+    let found = !selected;
+    for (const a of list) {
+      if (a.id === selected) found = true;
+      opts.push(`<option value="${esc(a.id)}" ${a.id === selected ? "selected" : ""}>${ROLE[a.kind]} · ${esc(networkLabel(a))}</option>`);
+    }
+    if (!found) opts.push(`<option value="${esc(selected)}" selected>Adapter not plugged in</option>`);
+    return opts.join("");
+  }
   if (!selected) {
     const pick = list.find(a => a.status === "connected" && !a.isDefault) || list[0];
     selected = pick ? pick.id : "";
@@ -429,15 +476,17 @@ function renderSites() {
   $("presetChips").innerHTML = (state.presets || []).map(p =>
     `<button class="chip" data-preset="${esc(p.name)}" ${have.has(p.name.toLowerCase()) ? "disabled" : ""}>${esc(p.name)}</button>`).join("");
   $("siteList").innerHTML = state.sites.length ? state.sites.map((r, i) => {
-    const kind = kindOf(r.adapter);
+    const kind = r.adapter ? kindOf(r.adapter) : "off";
     return `<div class="app-row site-row assigned" style="--row-accent: var(--${kind})">
       <div class="site-ic">\uE774</div>
       <div class="app-main">
         <div class="app-name">${esc(r.name)}</div>
         <div class="app-path" title="${esc(r.domains.join(", "))}">${esc(r.domains.join(", "))}</div>
       </div>
-      <select class="route ${kind}" data-site="${i}">${siteAdapterOptions(r.adapter)}</select>
+      ${limitButton("site", i, r.downKbps, r.upKbps)}
+      <select class="route ${r.adapter ? kind : ""}" data-site="${i}">${siteAdapterOptions(r.adapter, true)}</select>
       <button class="btn danger icon-only" data-del="${i}" title="Remove">\uE74D</button>
+      ${state.limitEdit === "site:" + i ? limitEditor("site", i, r.downKbps, r.upKbps) : ""}
     </div>`;
   }).join("") : `<div class="list-empty">No websites yet. Type an address above or use Quick add.</div>`;
   $("quicHint").hidden = state.sites.length === 0;
@@ -489,6 +538,60 @@ $("siteList").addEventListener("click", async e => {
   }
   renderSites();
 });
+
+/* ---------- Speed limits ---------- */
+
+function rerenderFor(kind) {
+  if (kind === "app") renderApps(); else renderSites();
+}
+
+document.addEventListener("click", async e => {
+  const btn = e.target.closest("[data-limit]");
+  if (btn) {
+    state.limitEdit = state.limitEdit === btn.dataset.limit ? "" : btn.dataset.limit;
+    rerenderFor(btn.dataset.limit.split(":")[0]);
+    const inp = document.querySelector(".limit-edit input");
+    if (inp) inp.focus();
+    return;
+  }
+  const form = e.target.closest("[data-limitform]");
+  if (!form) return;
+  if (e.target.closest("[data-cancel]")) {
+    state.limitEdit = "";
+    rerenderFor(form.dataset.limitform.split(":")[0]);
+  } else if (e.target.closest("[data-nolimit]")) {
+    saveLimit(form.dataset.limitform, 0, 0);
+  }
+});
+
+document.addEventListener("submit", e => {
+  const form = e.target.closest("[data-limitform]");
+  if (!form) return;
+  e.preventDefault();
+  const k = v => (v === "" ? 0 : Math.round(parseFloat(v) * 1000));
+  saveLimit(form.dataset.limitform, k(form.elements.down.value), k(form.elements.up.value));
+});
+
+async function saveLimit(id, down, up) {
+  const [kind, idx] = id.split(":");
+  try {
+    if (kind === "app") {
+      const p = shown[+idx];
+      await api().SetAppLimit(p.exe, p.name, down, up);
+      p.downKbps = down; p.upKbps = up;
+    } else {
+      const r = state.sites[+idx];
+      await api().SetSiteLimit(r.id, down, up);
+      r.downKbps = down; r.upKbps = up;
+    }
+    $("message").hidden = true;
+    state.limitEdit = "";
+  } catch (err) {
+    alertBox(String(err));
+  }
+  rerenderFor(kind);
+  if (kind === "app") updateCount();
+}
 
 /* ---------- Activity ---------- */
 
@@ -563,7 +666,7 @@ async function refreshActivity() {
       const r = rates.get(c.id) || { rx: 0, tx: 0 };
       const [d, du] = speed(r.rx);
       return `<div class="app-row act-row ${c.blocked ? "blocked" : ""}">
-        <div class="cell"><div>${esc(c.app || "Unknown")}</div><div class="sub">${esc(c.via)}</div></div>
+        <div class="cell"><div>${esc(c.app || "Unknown")}</div><div class="sub">${esc(c.via)}${c.limit ? " · " + esc(c.limit) : ""}</div></div>
         <div class="cell" title="${esc(c.host)}:${c.port}">${esc(c.host)}<div class="sub">port ${c.port}</div></div>
         <div class="cell">${c.blocked ? "Blocked" : adapterTag(c.adapter)}</div>
         <div class="cell num">${c.blocked ? "—" : `${d} ${du}`}<div class="sub">${bytes(c.rx)} / ${bytes(c.tx)}</div></div>
