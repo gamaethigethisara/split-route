@@ -23,7 +23,7 @@ import (
 	"github.com/gamaethigethisara/split-route/internal/update"
 )
 
-const appVersion = "0.4.0"
+const appVersion = "0.4.1"
 
 // buildNumber is set by the build workflow (-ldflags "-X main.buildNumber=N").
 var buildNumber = "0"
