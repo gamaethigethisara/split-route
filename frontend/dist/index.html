@@ -44,11 +44,15 @@
 
     <div class="sidebar-foot">
       <div class="route-state" id="routeState"><span class="rs-dot"></span><span id="routeStateText">Starting…</span></div>
-      Version 0.3.0 · Preview
+      <span id="versionText">Version 0.4.0</span>
     </div>
   </aside>
 
   <main>
+    <div id="updBanner" class="upd-banner" hidden>
+      <span class="btn-ic">&#xE896;</span><span id="updBannerText"></span>
+      <button class="btn primary small" id="updBannerBtn">Update now</button>
+    </div>
     <div id="banner" class="banner" hidden></div>
     <section class="page" id="page-network">
       <header class="page-head">
@@ -156,8 +160,19 @@
           <div><b>Start minimized</b><p>When it starts with Windows, keep the window minimized.</p></div>
           <label class="toggle big"><input type="checkbox" id="setMinimized" /><span></span></label>
         </div>
+        <div class="set-row">
+          <div><b>Updates</b><p id="updText">Checking…</p></div>
+          <div class="upd-actions">
+            <button class="btn" id="updCheck">Check now</button>
+            <button class="btn primary" id="updInstall" hidden>Update now</button>
+          </div>
+        </div>
+        <div class="set-row">
+          <div><b>Check for updates automatically</b><p>Looks for a new build on GitHub when Split Route starts and every 6 hours. Updates install only when you click Update now.</p></div>
+          <label class="toggle big"><input type="checkbox" id="setUpdCheck" /><span></span></label>
+        </div>
         <div class="set-row about">
-          <div><b>About</b><p>Split Route 0.3.0 by Thisara Sandeepa. Keep Split Route open (minimized is fine) while you want routing to work. Uses WinDivert by basil00 (LGPL-3.0).</p></div>
+          <div><b>About</b><p>Split Route by Thisara Sandeepa. Keep Split Route open (minimized is fine) while you want routing to work. Uses WinDivert by basil00 (LGPL-3.0).</p></div>
         </div>
       </div>
     </section>

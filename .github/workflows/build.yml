@@ -42,7 +42,7 @@ jobs:
           go test ./internal/...
 
       - name: Build SplitRoute.exe
-        run: wails build -clean -platform windows/amd64 -trimpath
+        run: wails build -clean -platform windows/amd64 -trimpath -ldflags "-X main.buildNumber=${{ github.run_number }}"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4

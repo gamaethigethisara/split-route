@@ -35,6 +35,7 @@ type Settings struct {
 	Preferred      string `json:"preferred"`      // adapter for normal internet, "" = Windows decides
 	BlockIfGone    bool   `json:"blockIfGone"`    // chosen adapter missing: block instead of normal connection
 	StartMinimized bool   `json:"startMinimized"` // when started with Windows
+	NoUpdateCheck  bool   `json:"noUpdateCheck"`  // don't look for new builds on GitHub
 }
 
 // Config is everything the app remembers.

@@ -691,7 +691,9 @@ async function loadSettings() {
   $("setGone").value = s.blockIfGone ? "block" : "normal";
   $("setAutostart").checked = s.autostart;
   $("setMinimized").checked = s.startMinimized;
+  $("setUpdCheck").checked = !s.noUpdateCheck;
   renderStatus();
+  renderUpdate();
 }
 
 async function saveSettings() {
@@ -701,6 +703,7 @@ async function saveSettings() {
   s.blockIfGone = $("setGone").value === "block";
   s.autostart = $("setAutostart").checked;
   s.startMinimized = $("setMinimized").checked;
+  s.noUpdateCheck = !$("setUpdCheck").checked;
   try {
     await api().SaveSettings(s);
     $("message").hidden = true;
@@ -711,7 +714,7 @@ async function saveSettings() {
   refreshStatus();
 }
 
-["setRouting", "setPreferred", "setGone", "setAutostart", "setMinimized"].forEach(id =>
+["setRouting", "setPreferred", "setGone", "setAutostart", "setMinimized", "setUpdCheck"].forEach(id =>
   $(id).addEventListener("change", saveSettings));
 
 async function refreshStatus() {
@@ -746,4 +749,66 @@ function renderStatus() {
   if (ss) ss.textContent = st.running ? "Working now." : st.error ? "Not working: " + st.error + "." : off ? "Off." : "Waiting for a program or website to be assigned.";
 }
 
-document.addEventListener("DOMContentLoaded", start);
+/* ---------- Updates ---------- */
+
+let updTimer = null;
+
+function versionLabel(u) {
+  return `Version ${u.version}${u.current ? " · build " + u.current : ""}`;
+}
+
+function renderUpdate() {
+  const u = state.update;
+  if (!u) return;
+  $("versionText").textContent = versionLabel(u);
+  let text, canInstall = false;
+  if (u.busy === "downloading") text = `Downloading build ${u.latest}… ${Math.round(u.progress * 100)}%`;
+  else if (u.busy === "installing") text = `Installing build ${u.latest}. Split Route will restart.`;
+  else if (u.problem) { text = "Update failed: " + u.problem; canInstall = u.available; }
+  else if (u.available) { text = `Build ${u.latest} is available. You have build ${u.current}.`; canInstall = true; }
+  else if (u.error && !u.latest) text = `${versionLabel(u)}. Could not check for updates: ${u.error}.`;
+  else if (!u.current) text = `${versionLabel(u)}. This copy has no build number, so it can't compare versions.`;
+  else if (u.latest) text = `${versionLabel(u)}. You have the newest build.`;
+  else text = `${versionLabel(u)}. Not checked yet.`;
+  $("updText").textContent = text;
+  $("updInstall").hidden = !canInstall;
+  $("updInstall").disabled = !!u.busy;
+  $("updCheck").disabled = !!u.busy;
+
+  const b = $("updBanner");
+  b.hidden = !(u.available || u.busy);
+  $("updBannerText").textContent = u.busy ? text : `Split Route build ${u.latest} is ready.`;
+  $("updBannerBtn").hidden = !!u.busy;
+}
+
+async function refreshUpdate() {
+  try {
+    state.update = await api().GetUpdate();
+  } catch (e) {
+    return;
+  }
+  renderUpdate();
+  clearTimeout(updTimer);
+  updTimer = setTimeout(refreshUpdate, state.update.busy ? 700 : 30000);
+}
+
+async function installUpdate() {
+  const p = api().InstallUpdate().catch(e => alertBox(String(e)));
+  setTimeout(refreshUpdate, 300);
+  await p;
+  refreshUpdate();
+}
+
+$("updInstall").addEventListener("click", installUpdate);
+$("updBannerBtn").addEventListener("click", installUpdate);
+$("updCheck").addEventListener("click", async () => {
+  $("updText").textContent = "Checking…";
+  try {
+    state.update = await api().CheckUpdate();
+  } catch (e) {
+    alertBox(String(e));
+  }
+  renderUpdate();
+});
+
+document.addEventListener("DOMContentLoaded", () => { start(); if (window.go) refreshUpdate(); });

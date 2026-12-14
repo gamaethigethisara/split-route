@@ -4,6 +4,10 @@ import (
 	"embed"
 	"log"
 	"os"
+	"strconv"
+	"time"
+
+	"github.com/gamaethigethisara/split-route/internal/update"
 
 	"github.com/wailsapp/wails/v2"
 	"github.com/wailsapp/wails/v2/pkg/options"
@@ -15,6 +19,17 @@ import (
 var assets embed.FS
 
 func main() {
+	// After an update the new exe waits for the old one to close.
+	for i, arg := range os.Args {
+		if arg == "--wait-pid" && i+1 < len(os.Args) {
+			if pid, err := strconv.Atoi(os.Args[i+1]); err == nil {
+				update.WaitForExit(pid)
+			}
+			update.Cleanup()
+		}
+	}
+	go func() { time.Sleep(30 * time.Second); update.Cleanup() }()
+
 	app := NewApp()
 
 	state := options.Normal

@@ -4,7 +4,7 @@ A Windows app that sends each program, or each website, through the network adap
 
 Developer: Thisara Sandeepa.
 
-## Status (0.3.0 preview)
+## Status (0.4.0 preview)
 
 | Part | State |
 |------|-------|
@@ -14,6 +14,7 @@ Developer: Thisara Sandeepa.
 | Routing engine: WinDivert reflects new outbound TCP of routed programs (and ports 80/443 when website rules exist) into a local proxy; the proxy reads SNI / Host and connects from the chosen adapter's IPv4 address | New, untested |
 | Speed limits: download / upload limit (Mbps) per program or website, shared by all its connections | New, untested |
 | Activity: live routed connections per network | New, untested |
+| In-app updates: checks GitHub releases (build-N) at start and every 6 h; "Update now" downloads SplitRoute.exe, checks its SHA-256, swaps it with the running exe and restarts | New, untested |
 | Settings: routing on/off, normal-internet adapter (interface metrics), block when the adapter is gone, start with Windows (scheduled task), start minimized | New, untested |
 
 Rule priority: **website rule → app rule → normal internet**. Local-network addresses are never rerouted. QUIC (UDP 443) is blocked for routed traffic, and for everything while website rules exist, so browsers use TCP. Split Route runs as administrator (WinDivert needs it). Routing works while the app is open.

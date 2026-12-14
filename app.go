@@ -5,15 +5,33 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
+	"os"
+	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
+	"time"
+
+	"github.com/wailsapp/wails/v2/pkg/runtime"
 
 	"github.com/gamaethigethisara/split-route/internal/apps"
 	"github.com/gamaethigethisara/split-route/internal/config"
 	"github.com/gamaethigethisara/split-route/internal/engine"
 	"github.com/gamaethigethisara/split-route/internal/netinfo"
 	"github.com/gamaethigethisara/split-route/internal/system"
+	"github.com/gamaethigethisara/split-route/internal/update"
 )
+
+const appVersion = "0.4.0"
+
+// buildNumber is set by the build workflow (-ldflags "-X main.buildNumber=N").
+var buildNumber = "0"
+
+func currentBuild() int {
+	n, _ := strconv.Atoi(buildNumber)
+	return n
+}
 
 // App is the object the UI talks to (bound to window.go.main.App).
 type App struct {
@@ -22,6 +40,12 @@ type App struct {
 	store    *config.Store
 	storeErr error
 	engine   *engine.Engine
+
+	updMu    sync.Mutex
+	upd      update.Info
+	updBusy  string  // "", "downloading", "installing"
+	updProg  float64 // 0..1
+	updError string
 }
 
 func NewApp() *App {
@@ -47,6 +71,7 @@ func (a *App) startup(ctx context.Context) {
 		}
 	}
 	a.applyRules()
+	go a.updateLoop()
 }
 
 func (a *App) shutdown(ctx context.Context) {
@@ -370,5 +395,106 @@ func (a *App) SaveSettings(v SettingsView) error {
 		}
 	}
 	a.applyRules()
+	return nil
+}
+
+/* ---------- Updates ---------- */
+
+// UpdateView is the update state shown in the UI.
+type UpdateView struct {
+	update.Info
+	Version  string  `json:"version"`
+	Busy     string  `json:"busy"`
+	Progress float64 `json:"progress"`
+	Problem  string  `json:"problem"`
+}
+
+func (a *App) updateLoop() {
+	time.Sleep(15 * time.Second)
+	for {
+		if a.store == nil || !a.store.Snapshot().Settings.NoUpdateCheck {
+			a.CheckUpdate()
+		}
+		time.Sleep(6 * time.Hour)
+	}
+}
+
+// GetUpdate returns the last known update state.
+func (a *App) GetUpdate() UpdateView {
+	a.updMu.Lock()
+	defer a.updMu.Unlock()
+	v := UpdateView{Info: a.upd, Version: appVersion, Busy: a.updBusy, Progress: a.updProg, Problem: a.updError}
+	v.Current = currentBuild()
+	return v
+}
+
+// CheckUpdate asks GitHub now.
+func (a *App) CheckUpdate() UpdateView {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	info, err := update.Check(ctx, currentBuild())
+	a.updMu.Lock()
+	if err != nil {
+		info.Error = err.Error()
+		if a.upd.Latest > 0 { // keep what we knew
+			a.upd.Error, a.upd.Checked = info.Error, info.Checked
+		} else {
+			a.upd = info
+		}
+	} else {
+		a.upd = info
+		a.updError = ""
+	}
+	a.updMu.Unlock()
+	return a.GetUpdate()
+}
+
+// InstallUpdate downloads the newest build, swaps it in and restarts.
+func (a *App) InstallUpdate() error {
+	a.updMu.Lock()
+	if a.updBusy != "" {
+		a.updMu.Unlock()
+		return errors.New("an update is already running")
+	}
+	info := a.upd
+	if !info.Available {
+		a.updMu.Unlock()
+		return errors.New("there is no newer build")
+	}
+	a.updBusy, a.updProg, a.updError = "downloading", 0, ""
+	a.updMu.Unlock()
+
+	fail := func(err error) error {
+		a.updMu.Lock()
+		a.updBusy, a.updError = "", err.Error()
+		a.updMu.Unlock()
+		return err
+	}
+	base, err := os.UserCacheDir()
+	if err != nil {
+		return fail(err)
+	}
+	dir := filepath.Join(base, "SplitRoute", "update")
+	path, err := update.Download(context.Background(), info, dir, func(p float64) {
+		a.updMu.Lock()
+		a.updProg = p
+		a.updMu.Unlock()
+	})
+	if err != nil {
+		return fail(err)
+	}
+	a.updMu.Lock()
+	a.updBusy = "installing"
+	a.updMu.Unlock()
+
+	a.engine.Stop()
+	if err := update.Install(path); err != nil {
+		a.applyRules()
+		return fail(errors.New("could not install the update: " + err.Error()))
+	}
+	go func() {
+		time.Sleep(300 * time.Millisecond)
+		runtime.Quit(a.ctx)
+	}()
 	return nil
 }

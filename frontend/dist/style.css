@@ -359,3 +359,14 @@ h1 { margin: 0; font-size: 24px; font-weight: 650; }
 }
 .limit-edit input:focus { border-color: var(--up); }
 .btn.small { padding: 6px 12px; font-size: 12.5px; }
+
+/* Updates */
+.upd-banner {
+  display: flex; align-items: center; gap: 12px; margin: -6px 0 22px; padding: 10px 12px 10px 16px; border-radius: 12px;
+  border: 1px solid rgba(47, 200, 176, .4); background: rgba(47, 200, 176, .09); color: #bff3ea;
+}
+.upd-banner .btn-ic { color: var(--usb); font-size: 16px; }
+.upd-banner #updBannerText { flex: 1; }
+.upd-banner .btn.primary { background: var(--usb); border-color: var(--usb); }
+.upd-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.btn:disabled { opacity: .5; cursor: default; }
